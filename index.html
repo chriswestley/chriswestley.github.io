@@ -197,6 +197,9 @@
   footer a:hover { color: var(--text); }
 
   /* ============ LIGHTBOX ============ */
+  /* Accessibility (13 Dec 2026): pause control for looping tile videos (WCAG 2.2.2) */
+  .motion-toggle { display: block; margin: 0 auto 14px; background: none; border: 1px solid var(--dim); color: var(--text);
+    font: inherit; font-size: 12px; letter-spacing: 1px; text-transform: uppercase; padding: 8px 14px; min-height: 36px; cursor: pointer; }
   .lightbox {
     position: fixed;
     inset: 0;
@@ -402,6 +405,7 @@
   </div>
 </header>
 
+<button class="motion-toggle" id="motionToggle" type="button" aria-pressed="false">Pause videos</button>
 <main class="grid" id="grid"></main>
 
 <footer>
@@ -410,7 +414,7 @@
 </footer>
 
 <!-- ============ LIGHTBOX ============ -->
-<div class="lightbox" id="lightbox" role="dialog" aria-modal="true">
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-labelledby="lbTitle">
   <div class="lb-top">
     <div class="lb-counter" id="lbCounter"></div>
     <button class="lb-close" id="lbClose" aria-label="Close">&times;</button>
@@ -674,7 +678,19 @@ PROJECTS.forEach((p, pi) => {
    Play a tile's clip while it's on screen, pause it when it isn't. */
 const tileVideos = document.querySelectorAll(".tile video");
 if (tileVideos.length) {
-  const play = v => { const r = v.play(); if (r && r.catch) r.catch(() => {}); };
+  // Visitors who ask for reduced motion, or press "Pause videos", get still tiles.
+  let motionOff = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const mt = document.getElementById("motionToggle");
+  const play = v => { if (motionOff) { v.pause(); return; } const r = v.play(); if (r && r.catch) r.catch(() => {}); };
+  const setMotion = off => {
+    motionOff = off;
+    mt.textContent = off ? "Play videos" : "Pause videos";
+    mt.setAttribute("aria-pressed", off ? "true" : "false");
+    tileVideos.forEach(v => off ? v.pause() : play(v));
+  };
+  tileVideos.forEach(v => { if (motionOff) v.removeAttribute("autoplay"); });
+  mt.addEventListener("click", () => setMotion(!motionOff));
+  setMotion(motionOff);
   if ("IntersectionObserver" in window) {
     const io = new IntersectionObserver(entries => {
       entries.forEach(e => e.isIntersecting ? play(e.target) : e.target.pause());
@@ -688,6 +704,8 @@ if (tileVideos.length) {
     if (!document.hidden && !lb.classList.contains("open")) tileVideos.forEach(play);
   });
 }
+
+if (!tileVideos.length) document.getElementById("motionToggle").hidden = true;
 
 /* ---------- lightbox ---------- */
 const lb        = document.getElementById("lightbox");
@@ -722,11 +740,14 @@ function preload(src) {
   return done;
 }
 
+let lastFocus = null;
 function openLightbox(pi, ii) {
   cur = { p: pi, i: ii };
+  lastFocus = document.activeElement;
   lb.classList.add("open");
   document.body.style.overflow = "hidden";
   render();
+  document.getElementById("lbClose").focus();
 }
 
 function closeLightbox() {
@@ -737,6 +758,7 @@ function closeLightbox() {
   lbVideo.removeAttribute("src");
   lbVideo.load();
   document.body.style.overflow = "";
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
 }
 
 function render() {
@@ -794,6 +816,13 @@ document.addEventListener("keydown", e => {
   if (e.key === "Escape")     closeLightbox();
   if (e.key === "ArrowLeft")  step(-1);
   if (e.key === "ArrowRight") step(1);
+  if (e.key === "Tab") {           // keep keyboard focus inside the open viewer
+    const f = [...lb.querySelectorAll("button, video[controls]")].filter(el => el.offsetParent !== null);
+    if (!f.length) return;
+    const first = f[0], last = f[f.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
 });
 
 /* swipe on touch screens — bound to the picture area only, so scrolling the
